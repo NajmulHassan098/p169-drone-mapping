@@ -1,0 +1,105 @@
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-p169}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_local_only}
+      POSTGRES_DB: ${POSTGRES_DB:-p169_db}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-p169} -d ${POSTGRES_DB:-p169_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Separate AGPL-3.0 photogrammetry service; requires 16 GB+ RAM recommended.
+  nodeodm:
+    image: opendronemap/nodeodm:latest
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:3000/info || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  api:
+    build:
+      context: ./backend
+    restart: unless-stopped
+    env_file:
+      - .env.example
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-p169}:${POSTGRES_PASSWORD:-change_me_local_only}@db:5432/${POSTGRES_DB:-p169_db}
+      JOB_RUNNER_MODE: rq
+      REDIS_URL: redis://redis:6379/0
+      NODEODM_HOST: ${NODEODM_HOST:-nodeodm}
+      NODEODM_PORT: ${NODEODM_PORT:-3000}
+      NODEODM_TOKEN: ${NODEODM_TOKEN:-}
+      STORAGE_ROOT: /data/projects
+    volumes:
+      - project_data:/data/projects
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    command: >
+      sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"
+
+  worker:
+    build:
+      context: ./backend
+    restart: unless-stopped
+    env_file:
+      - .env.example
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-p169}:${POSTGRES_PASSWORD:-change_me_local_only}@db:5432/${POSTGRES_DB:-p169_db}
+      JOB_RUNNER_MODE: rq
+      REDIS_URL: redis://redis:6379/0
+      NODEODM_HOST: ${NODEODM_HOST:-nodeodm}
+      NODEODM_PORT: ${NODEODM_PORT:-3000}
+      NODEODM_TOKEN: ${NODEODM_TOKEN:-}
+      STORAGE_ROOT: /data/projects
+    volumes:
+      - project_data:/data/projects
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      nodeodm:
+        condition: service_started
+    command: ["python", "-m", "app.worker.runner"]
+
+  web:
+    build:
+      context: ./frontend
+    restart: unless-stopped
+    ports:
+      - "5173:80"
+    depends_on:
+      - api
+
+volumes:
+  pgdata:
+  redisdata:
+  project_data:
