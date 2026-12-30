@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowUpRight, MapPin, Plus, Trash2 } from "lucide-react";
+import { ArrowUpRight, MapPin, Plus, Search, Trash2 } from "lucide-react";
 
 import { ApiError, api } from "../api/client";
 import type { HealthResponse, ProjectSummary } from "../api/types";
@@ -38,6 +38,7 @@ export function ProjectsPage() {
   const [deleteTarget, setDeleteTarget] = useState<ProjectSummary | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [busyDelete, setBusyDelete] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -144,6 +145,23 @@ export function ProjectsPage() {
     },
   ];
 
+  const filteredProjects =
+    projects?.filter((project) => {
+      const query = searchQuery.trim().toLowerCase();
+      if (!query) return true;
+      return [project.name, project.location_label, project.resolved_crs, project.status]
+        .filter(Boolean)
+        .some((value) => String(value).toLowerCase().includes(query));
+    }) ?? [];
+
+  const completedCount =
+    projects?.filter((project) => project.latest_job_state === "complete").length ?? 0;
+  const activeCount =
+    projects?.filter(
+      (project) =>
+        project.latest_job_state === "queued" || project.latest_job_state === "running",
+    ).length ?? 0;
+
   return (
     <div className="projects-page">
       <div className="page-header">
@@ -171,11 +189,19 @@ export function ProjectsPage() {
 
       {!loading && !error && projects && projects.length > 0 && (
         <div className="projects-overview">
-          <div>
-            <h2 className="section-title">Your mapping projects</h2>
-            <p className="section-caption">
-              {projects.length} {projects.length === 1 ? "project" : "projects"} in this workspace
-            </p>
+          <div className="project-summary-grid" aria-label="Project summary">
+            <div className="project-summary">
+              <span>All projects</span>
+              <strong>{projects.length}</strong>
+            </div>
+            <div className="project-summary">
+              <span>Processing</span>
+              <strong>{activeCount}</strong>
+            </div>
+            <div className="project-summary">
+              <span>Complete</span>
+              <strong>{completedCount}</strong>
+            </div>
           </div>
         </div>
       )}
@@ -203,12 +229,42 @@ export function ProjectsPage() {
       )}
 
       {!loading && !error && projects && projects.length > 0 && (
-        <ResponsiveTable
-          label="Mapping projects"
-          columns={columns}
-          rows={projects}
-          getRowKey={(project) => project.id}
-        />
+        <div className="projects-workspace">
+          <div className="projects-toolbar">
+            <div>
+              <h2 className="section-title">Your mapping projects</h2>
+              <p className="section-caption">
+                {searchQuery
+                  ? `${filteredProjects.length} matching ${filteredProjects.length === 1 ? "project" : "projects"}`
+                  : `${projects.length} ${projects.length === 1 ? "project" : "projects"} in this workspace`}
+              </p>
+            </div>
+            <label className="project-search">
+              <span className="sr-only">Search projects</span>
+              <Search size={18} aria-hidden="true" />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(event) => setSearchQuery(event.target.value)}
+                placeholder="Search projects"
+              />
+            </label>
+          </div>
+          {filteredProjects.length > 0 ? (
+            <ResponsiveTable
+              label="Mapping projects"
+              columns={columns}
+              rows={filteredProjects}
+              getRowKey={(project) => project.id}
+            />
+          ) : (
+            <div className="card search-empty">
+              <h3>No matching projects</h3>
+              <p>Try a different project name, location, status, or coordinate system.</p>
+              <Button onClick={() => setSearchQuery("")}>Clear Search</Button>
+            </div>
+          )}
+        </div>
       )}
 
       <Modal

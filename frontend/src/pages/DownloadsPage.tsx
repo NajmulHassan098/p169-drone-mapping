@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { Download, FileText } from "lucide-react";
+import { Download } from "lucide-react";
 
 import { api } from "../api/client";
 import type { OutputRecord, Project } from "../api/types";
@@ -39,6 +39,9 @@ export function DownloadsPage() {
   if (loading) return <LoadingState message="Loading downloads..." />;
   if (error) return <ErrorState message={error} onRetry={() => void load()} />;
 
+  const availableCount = outputs.filter((output) => output.available).length;
+  const unavailableCount = outputs.filter((output) => !output.available).length;
+
   return (
     <div>
       <div className="page-header">
@@ -48,11 +51,24 @@ export function DownloadsPage() {
             {project?.name} · Export real outputs produced by the reconstruction engine.
           </p>
         </div>
-        <button className="btn btn-secondary" disabled title="Scheduled for Phase 4">
-          <FileText size={16} />
-          Generate PDF Report (Phase 4)
-        </button>
       </div>
+
+      {outputs.length > 0 && (
+        <div className="downloads-summary" aria-label="Download summary">
+          <div>
+            <span>Available</span>
+            <strong>{availableCount}</strong>
+          </div>
+          <div>
+            <span>Unavailable</span>
+            <strong>{unavailableCount}</strong>
+          </div>
+          <div>
+            <span>Total records</span>
+            <strong>{outputs.length}</strong>
+          </div>
+        </div>
+      )}
 
       {outputs.length === 0 ? (
         <EmptyState

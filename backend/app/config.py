@@ -8,13 +8,32 @@ from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=PROJECT_ROOT / ".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
 
     app_env: str = "development"
     app_debug: bool = False
     api_prefix: str = "/api/v1"
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+    session_cookie_name: str = "p169_session"
+    session_cookie_secure: bool = False
+    csrf_cookie_name: str = "p169_csrf"
+    password_reset_expiry_minutes: int = 30
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""
+    smtp_use_tls: bool = True
+    smtp_timeout_seconds: int = 10
+    frontend_base_url: str = "http://localhost:5173"
 
     # Database (PostgreSQL + PostGIS in Docker Compose; SQLite supported for unit tests)
     database_url: str = "postgresql+psycopg://p169:change_me_local_only@localhost:5432/p169_db"

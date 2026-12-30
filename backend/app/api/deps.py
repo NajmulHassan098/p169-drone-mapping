@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Callable
+from fastapi import Depends, Request
+from sqlalchemy.orm import Session
 
 from redis import Redis
 from rq import Queue
@@ -14,6 +16,9 @@ from app.reconstruction.nodeodm import build_engine
 from app.storage.base import StorageBackend
 from app.storage.local import build_storage
 from app.worker.tasks import execute_job
+from app.auth.security import get_current_user
+from app.db.models import User
+from app.db.session import get_db
 
 
 def get_storage() -> StorageBackend:
@@ -53,3 +58,7 @@ def get_job_enqueuer() -> Callable[[str], str]:
     if mode == "local_thread":
         return enqueue_job_local_thread
     return enqueue_job_rq
+
+
+def require_user(request: Request, db: Session = Depends(get_db)) -> User:
+    return get_current_user(db, request)

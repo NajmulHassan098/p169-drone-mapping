@@ -145,15 +145,23 @@ export function ResultsPage() {
 
   if (outputs.length === 0) {
     return (
-      <EmptyState
-        title="No outputs produced yet"
-        message="Run processing to generate maps, elevation models, and a 3D point cloud for this project."
-        action={
-          <Link to={`/projects/${projectId}/processing`} className="btn btn-primary">
-            Check Processing Status
-          </Link>
-        }
-      />
+      <div>
+        <div className="page-header">
+          <div>
+            <h1 className="page-title">Results &amp; Map</h1>
+            <p className="page-subtitle">{project?.name || "Project"}</p>
+          </div>
+        </div>
+        <EmptyState
+          title="No outputs produced yet"
+          message="Run processing to generate maps, elevation models, and a 3D point cloud for this project."
+          action={
+            <Link to={`/projects/${projectId}/processing`} className="btn btn-primary">
+              Check Processing Status
+            </Link>
+          }
+        />
+      </div>
     );
   }
 
@@ -204,83 +212,87 @@ export function ResultsPage() {
       </div>
 
       {activeTab === "map2d" && (
-        <div className="card">
-          <div className="results-toolbar">
-            {["orthomosaic", "dsm", "dtm"].map((layerKey) => {
-              const ready = availableRasterTypes.includes(layerKey);
-              return (
-                <label
-                  key={layerKey}
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 6,
-                    opacity: ready ? 1 : 0.5,
-                  }}
-                >
-                  <input
-                    type="checkbox"
-                    disabled={!ready}
-                    checked={Boolean(layerVisible[layerKey]) && ready}
-                    onChange={() =>
-                      setLayerVisible((prev) => ({ ...prev, [layerKey]: !prev[layerKey] }))
-                    }
-                  />
-                  {OUTPUT_LABELS[layerKey]}
-                </label>
-              );
-            })}
-
-            <label style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 8 }}>
-              <span className="field-hint" style={{ margin: 0 }}>
-                Opacity ({Math.round(opacity * 100)}%)
-              </span>
-              <input
-                type="range"
-                min={0.1}
-                max={1}
-                step={0.05}
-                value={opacity}
-                onChange={(e) => setOpacity(Number(e.target.value))}
-              />
-            </label>
-          </div>
-
-          <div ref={mapElRef} className="map-container" />
-
-          {activeLegendLabel && activeLegend.length > 0 && (
-            <div style={{ marginTop: 12 }}>
-              <div className="field-hint" style={{ marginBottom: 6 }}>
-                <strong>{activeLegendLabel}</strong>
-              </div>
-              <div style={{ display: "flex", gap: 14, flexWrap: "wrap", alignItems: "center" }}>
-                {activeLegend.map((stop) => (
-                  <span
-                    key={stop.value}
-                    style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: "0.85rem" }}
+        <div className="results-map-layout">
+          <aside className="results-layer-panel" aria-label="Map layers">
+            <div className="results-layer-heading">
+              <p className="eyebrow">Layers</p>
+              <h2>Map controls</h2>
+            </div>
+            <div className="results-toolbar">
+              {["orthomosaic", "dsm", "dtm"].map((layerKey) => {
+                const ready = availableRasterTypes.includes(layerKey);
+                return (
+                  <label
+                    key={layerKey}
+                    className="results-layer-toggle"
+                    style={{ opacity: ready ? 1 : 0.5 }}
                   >
-                    <span
-                      style={{
-                        width: 14,
-                        height: 14,
-                        borderRadius: 3,
-                        background: stop.color,
-                        border: "1px solid rgba(0,0,0,0.15)",
-                      }}
+                    <input
+                      type="checkbox"
+                      disabled={!ready}
+                      checked={Boolean(layerVisible[layerKey]) && ready}
+                      onChange={() =>
+                        setLayerVisible((prev) => ({ ...prev, [layerKey]: !prev[layerKey] }))
+                      }
                     />
-                    {stop.value} m
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
+                    <span>{OUTPUT_LABELS[layerKey]}</span>
+                  </label>
+                );
+              })}
 
-          {tileNotice && (
-            <div className="banner banner-info" style={{ marginTop: 12, marginBottom: 0 }}>
-              <strong>Raster tiles unavailable on this host:</strong> {tileNotice} You can still
-              download the GeoTIFF outputs from the Downloads screen.
+              <label className="results-opacity">
+                <span className="field-hint" style={{ margin: 0 }}>
+                  Opacity ({Math.round(opacity * 100)}%)
+                </span>
+                <input
+                  type="range"
+                  min={0.1}
+                  max={1}
+                  step={0.05}
+                  value={opacity}
+                  onChange={(e) => setOpacity(Number(e.target.value))}
+                />
+              </label>
             </div>
-          )}
+          </aside>
+
+          <div className="results-map-card">
+            <div ref={mapElRef} className="map-container" />
+
+            {activeLegendLabel && activeLegend.length > 0 && (
+              <div className="results-legend">
+                <div className="field-hint" style={{ marginBottom: 6 }}>
+                  <strong>{activeLegendLabel}</strong>
+                </div>
+                <div style={{ display: "flex", gap: 14, flexWrap: "wrap", alignItems: "center" }}>
+                  {activeLegend.map((stop) => (
+                    <span
+                      key={stop.value}
+                      style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: "0.85rem" }}
+                    >
+                      <span
+                        style={{
+                          width: 14,
+                          height: 14,
+                          borderRadius: 3,
+                          background: stop.color,
+                          border: "1px solid rgba(0,0,0,0.15)",
+                        }}
+                      />
+                      {stop.value} m
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {tileNotice && (
+              <div className="banner banner-info" style={{ marginTop: 12, marginBottom: 0 }}>
+                <strong>Raster tiles unavailable on this host:</strong> {tileNotice} You can still
+                download the GeoTIFF outputs from the Downloads screen.
+              </div>
+            )}
+          </div>
         </div>
       )}
 

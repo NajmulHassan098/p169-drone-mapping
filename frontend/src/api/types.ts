@@ -153,6 +153,18 @@ export interface PointCloudSample {
   colors: number[];
 }
 
+export interface AuthUser {
+  id: string;
+  full_name: string;
+  email: string;
+  organisation: string;
+}
+
+export interface AuthResponse {
+  user: AuthUser;
+  csrf_token: string;
+}
+
 declare global {
   namespace GeoJSON {
     interface Polygon {

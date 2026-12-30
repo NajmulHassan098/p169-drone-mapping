@@ -1,10 +1,12 @@
 import { Activity, Download, FolderOpen, Layers, Map, Menu, PlusCircle, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { NavLink, Outlet, useLocation, useParams } from "react-router-dom";
+import { NavLink, Outlet, useLocation, useNavigate, useParams } from "react-router-dom";
+import { api } from "../api/client";
 
 export function Layout() {
   const { projectId } = useParams<{ projectId?: string }>();
   const location = useLocation();
+  const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => {
@@ -37,7 +39,7 @@ export function Layout() {
           <Map size={19} />
         </div>
         <div>
-          <div className="brand-title">P169 Drone Mapping</div>
+          <div className="brand-title">Drone Mapping and Photogrammetry</div>
           <div className="brand-sub">Local Government Platform</div>
         </div>
       </header>
@@ -60,17 +62,16 @@ export function Layout() {
             <Map size={20} />
           </div>
           <div>
-            <div className="brand-title">P169 Drone Mapping</div>
+            <div className="brand-title">Drone Mapping and Photogrammetry</div>
             <div className="brand-sub">Local Government Platform</div>
           </div>
         </div>
 
         <div className="nav-group-label">Workspace</div>
         <NavLink
-          to="/"
-          end
+          to="/projects"
           className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
-          aria-current={location.pathname === "/" ? "page" : undefined}
+          aria-current={location.pathname === "/projects" ? "page" : undefined}
         >
           <FolderOpen size={18} />
           <span>Projects</span>
@@ -108,7 +109,19 @@ export function Layout() {
         )}
 
         <div className="sidebar-footer">
-          Research prototype
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={async () => {
+              try {
+                await api.signOut();
+              } finally {
+                navigate("/", { replace: true });
+              }
+            }}
+          >
+            Sign Out
+          </button>
         </div>
       </aside>
 

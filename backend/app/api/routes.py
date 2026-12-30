@@ -10,7 +10,7 @@ from redis import Redis
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_engine, get_job_enqueuer, get_storage
+from app.api.deps import get_engine, get_job_enqueuer, get_storage, require_user
 from app.api.schemas import (
     JobCreateRequest,
     JobLogOut,
@@ -42,15 +42,40 @@ from app.inspection.rasters import (
 )
 from app.reconstruction.base import EngineError, ReconstructionEngine
 from app.storage.base import StorageBackend
+from app.db.models import User
 
 router = APIRouter()
 
 
-def _get_project_or_404(db: Session, project_id: str) -> Project:
-    project = db.get(Project, project_id)
+def _get_project_or_404(db: Session, project_id: str, user: User) -> Project:
+    project = db.scalar(
+        select(Project).where(Project.id == project_id, Project.owner_id == user.id)
+    )
     if not project:
         raise HTTPException(status_code=404, detail="Project not found.")
     return project
+
+
+def _get_owned_job_or_404(db: Session, job_id: str, user: User) -> Job:
+    job = db.scalar(
+        select(Job)
+        .join(Project, Job.project_id == Project.id)
+        .where(Job.id == job_id, Project.owner_id == user.id)
+    )
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found.")
+    return job
+
+
+def _get_owned_output_or_404(db: Session, output_id: str, user: User) -> Output:
+    output = db.scalar(
+        select(Output)
+        .join(Project, Output.project_id == Project.id)
+        .where(Output.id == output_id, Project.owner_id == user.id)
+    )
+    if not output:
+        raise HTTPException(status_code=404, detail="Output not found.")
+    return output
 
 
 @router.get("/health")
@@ -63,8 +88,8 @@ def health_check(
     try:
         db.execute(text("SELECT 1"))
         db_ok = True
-    except Exception as exc:  # noqa: BLE001
-        db_error = str(exc)
+    except Exception:  # noqa: BLE001
+        db_error = "Database health check failed."
 
     redis_ok = False
     redis_error = None
@@ -73,8 +98,8 @@ def health_check(
         try:
             Redis.from_url(settings.redis_url, socket_connect_timeout=2).ping()
             redis_ok = True
-        except Exception as exc:  # noqa: BLE001
-            redis_error = str(exc)
+        except Exception:  # noqa: BLE001
+            redis_error = "Redis health check failed."
 
     engine_health = engine.health_check()
     queue_ready = True if runner_mode == "local_thread" else redis_ok
@@ -93,8 +118,10 @@ def create_project(
     payload: ProjectCreate,
     db: Session = Depends(get_db),
     storage: StorageBackend = Depends(get_storage),
+    user: User = Depends(require_user),
 ) -> Project:
     project = Project(
+        owner_id=user.id,
         name=payload.name.strip(),
         location_label=payload.location_label.strip(),
         requested_crs=payload.requested_crs.strip() or "auto",
@@ -108,8 +135,17 @@ def create_project(
 
 
 @router.get("/projects", response_model=list[ProjectSummaryOut])
-def list_projects(db: Session = Depends(get_db)) -> list[ProjectSummaryOut]:
-    projects = list(db.scalars(select(Project).order_by(Project.created_at.desc())).all())
+def list_projects(
+    db: Session = Depends(get_db),
+    user: User = Depends(require_user),
+) -> list[ProjectSummaryOut]:
+    projects = list(
+        db.scalars(
+            select(Project)
+            .where(Project.owner_id == user.id)
+            .order_by(Project.created_at.desc())
+        ).all()
+    )
     out: list[ProjectSummaryOut] = []
     for p in projects:
         total_files = db.scalar(
@@ -137,8 +173,12 @@ def list_projects(db: Session = Depends(get_db)) -> list[ProjectSummaryOut]:
 
 
 @router.get("/projects/{project_id}", response_model=ProjectOut)
-def get_project(project_id: str, db: Session = Depends(get_db)) -> Project:
-    return _get_project_or_404(db, project_id)
+def get_project(
+    project_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_user),
+) -> Project:
+    return _get_project_or_404(db, project_id, user)
 
 
 @router.delete("/projects/{project_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -146,8 +186,9 @@ def delete_project(
     project_id: str,
     db: Session = Depends(get_db),
     storage: StorageBackend = Depends(get_storage),
+    user: User = Depends(require_user),
 ) -> None:
-    project = _get_project_or_404(db, project_id)
+    project = _get_project_or_404(db, project_id, user)
     db.delete(project)
     db.commit()
     storage.delete_tree(project_id)
@@ -163,8 +204,9 @@ def upload_init(
     payload: UploadInitRequest,
     db: Session = Depends(get_db),
     storage: StorageBackend = Depends(get_storage),
+    user: User = Depends(require_user),
 ) -> UploadSession:
-    project = _get_project_or_404(db, project_id)
+    project = _get_project_or_404(db, project_id, user)
     try:
         return init_chunked_upload(
             db,
@@ -190,8 +232,9 @@ async def upload_chunk(
     request: Request,
     db: Session = Depends(get_db),
     storage: StorageBackend = Depends(get_storage),
+    user: User = Depends(require_user),
 ) -> UploadSession:
-    _get_project_or_404(db, project_id)
+    _get_project_or_404(db, project_id, user)
     session = db.get(UploadSession, upload_id)
     if not session or session.project_id != project_id:
         raise HTTPException(status_code=404, detail="Upload session not found.")
@@ -212,8 +255,9 @@ def upload_complete(
     upload_id: str,
     db: Session = Depends(get_db),
     storage: StorageBackend = Depends(get_storage),
+    user: User = Depends(require_user),
 ) -> UploadedFile:
-    project = _get_project_or_404(db, project_id)
+    project = _get_project_or_404(db, project_id, user)
     session = db.get(UploadSession, upload_id)
     if not session or session.project_id != project_id:
         raise HTTPException(status_code=404, detail="Upload session not found.")
@@ -224,8 +268,12 @@ def upload_complete(
 
 
 @router.get("/projects/{project_id}/files", response_model=list[UploadedFileOut])
-def list_files(project_id: str, db: Session = Depends(get_db)) -> list[UploadedFile]:
-    _get_project_or_404(db, project_id)
+def list_files(
+    project_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_user),
+) -> list[UploadedFile]:
+    _get_project_or_404(db, project_id, user)
     return list(
         db.scalars(
             select(UploadedFile)
@@ -244,8 +292,9 @@ def delete_file(
     file_id: str,
     db: Session = Depends(get_db),
     storage: StorageBackend = Depends(get_storage),
+    user: User = Depends(require_user),
 ) -> None:
-    _get_project_or_404(db, project_id)
+    _get_project_or_404(db, project_id, user)
     record = db.get(UploadedFile, file_id)
     if not record or record.project_id != project_id:
         raise HTTPException(status_code=404, detail="File not found.")
@@ -259,14 +308,19 @@ def run_validation(
     project_id: str,
     db: Session = Depends(get_db),
     storage: StorageBackend = Depends(get_storage),
+    user: User = Depends(require_user),
 ) -> ValidationRun:
-    project = _get_project_or_404(db, project_id)
+    project = _get_project_or_404(db, project_id, user)
     return validate_project_dataset(db, storage, project)
 
 
 @router.get("/projects/{project_id}/validation", response_model=ValidationRunOut)
-def get_latest_validation(project_id: str, db: Session = Depends(get_db)) -> ValidationRun:
-    _get_project_or_404(db, project_id)
+def get_latest_validation(
+    project_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_user),
+) -> ValidationRun:
+    _get_project_or_404(db, project_id, user)
     latest = db.scalar(
         select(ValidationRun)
         .where(ValidationRun.project_id == project_id)
@@ -289,8 +343,9 @@ def create_job(
     db: Session = Depends(get_db),
     storage: StorageBackend = Depends(get_storage),
     enqueuer: Callable[[str], str] = Depends(get_job_enqueuer),
+    user: User = Depends(require_user),
 ) -> Job:
-    project = _get_project_or_404(db, project_id)
+    project = _get_project_or_404(db, project_id, user)
     validation = validate_project_dataset(db, storage, project)
     if not validation.can_process:
         raise HTTPException(
@@ -333,8 +388,12 @@ def create_job(
 
 
 @router.get("/projects/{project_id}/jobs", response_model=list[JobOut])
-def list_project_jobs(project_id: str, db: Session = Depends(get_db)) -> list[Job]:
-    _get_project_or_404(db, project_id)
+def list_project_jobs(
+    project_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_user),
+) -> list[Job]:
+    _get_project_or_404(db, project_id, user)
     return list(
         db.scalars(
             select(Job).where(Job.project_id == project_id).order_by(Job.created_at.desc())
@@ -343,11 +402,12 @@ def list_project_jobs(project_id: str, db: Session = Depends(get_db)) -> list[Jo
 
 
 @router.get("/jobs/{job_id}", response_model=JobOut)
-def get_job(job_id: str, db: Session = Depends(get_db)) -> Job:
-    job = db.get(Job, job_id)
-    if not job:
-        raise HTTPException(status_code=404, detail="Job not found.")
-    return job
+def get_job(
+    job_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_user),
+) -> Job:
+    return _get_owned_job_or_404(db, job_id, user)
 
 
 @router.get("/jobs/{job_id}/logs", response_model=list[JobLogOut])
@@ -356,9 +416,9 @@ def get_job_logs(
     after_id: int = Query(default=0, ge=0),
     limit: int = Query(default=200, ge=1, le=1000),
     db: Session = Depends(get_db),
+    user: User = Depends(require_user),
 ) -> list[JobLog]:
-    if not db.get(Job, job_id):
-        raise HTTPException(status_code=404, detail="Job not found.")
+    _get_owned_job_or_404(db, job_id, user)
     return list(
         db.scalars(
             select(JobLog)
@@ -374,10 +434,9 @@ def cancel_job(
     job_id: str,
     db: Session = Depends(get_db),
     engine: ReconstructionEngine = Depends(get_engine),
+    user: User = Depends(require_user),
 ) -> Job:
-    job = db.get(Job, job_id)
-    if not job:
-        raise HTTPException(status_code=404, detail="Job not found.")
+    job = _get_owned_job_or_404(db, job_id, user)
     if job.state in ("complete", "failed", "cancelled"):
         raise HTTPException(status_code=409, detail=f"Job is already '{job.state}' and cannot be cancelled.")
 
@@ -399,10 +458,9 @@ def retry_job(
     job_id: str,
     db: Session = Depends(get_db),
     enqueuer: Callable[[str], str] = Depends(get_job_enqueuer),
+    user: User = Depends(require_user),
 ) -> Job:
-    previous = db.get(Job, job_id)
-    if not previous:
-        raise HTTPException(status_code=404, detail="Job not found.")
+    previous = _get_owned_job_or_404(db, job_id, user)
     if previous.state not in ("failed", "cancelled"):
         raise HTTPException(status_code=409, detail="Only failed or cancelled jobs can be retried.")
 
@@ -433,8 +491,12 @@ def retry_job(
 
 
 @router.get("/projects/{project_id}/outputs", response_model=list[OutputOut])
-def list_outputs(project_id: str, db: Session = Depends(get_db)) -> list[Output]:
-    _get_project_or_404(db, project_id)
+def list_outputs(
+    project_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_user),
+) -> list[Output]:
+    _get_project_or_404(db, project_id, user)
     return list(
         db.scalars(
             select(Output).where(Output.project_id == project_id).order_by(Output.created_at.desc())
@@ -447,10 +509,9 @@ def download_output(
     output_id: str,
     db: Session = Depends(get_db),
     storage: StorageBackend = Depends(get_storage),
+    user: User = Depends(require_user),
 ) -> StreamingResponse:
-    output = db.get(Output, output_id)
-    if not output:
-        raise HTTPException(status_code=404, detail="Output not found.")
+    output = _get_owned_output_or_404(db, output_id, user)
     if not output.available or not output.storage_key:
         raise HTTPException(
             status_code=404,
@@ -478,10 +539,9 @@ def get_output_info(
     output_id: str,
     db: Session = Depends(get_db),
     storage: StorageBackend = Depends(get_storage),
+    user: User = Depends(require_user),
 ) -> dict:
-    output = db.get(Output, output_id)
-    if not output:
-        raise HTTPException(status_code=404, detail="Output not found.")
+    output = _get_owned_output_or_404(db, output_id, user)
     if not output.available or not output.storage_key:
         raise HTTPException(
             status_code=404,
@@ -521,12 +581,11 @@ def get_output_tile(
     y: int,
     db: Session = Depends(get_db),
     storage: StorageBackend = Depends(get_storage),
+    user: User = Depends(require_user),
 ) -> Response:
     if z < 0 or z > 24 or x < 0 or y < 0 or x >= 2**z or y >= 2**z:
         raise HTTPException(status_code=400, detail="Invalid tile coordinates.")
-    output = db.get(Output, output_id)
-    if not output:
-        raise HTTPException(status_code=404, detail="Output not found.")
+    output = _get_owned_output_or_404(db, output_id, user)
     if not output.available or not output.storage_key:
         raise HTTPException(status_code=404, detail=output.unavailable_reason or "Output unavailable.")
     if output.output_type not in ("orthomosaic", "dsm", "dtm"):
@@ -547,10 +606,9 @@ def get_output_points(
     max_points: int = Query(default=20000, ge=100, le=100000),
     db: Session = Depends(get_db),
     storage: StorageBackend = Depends(get_storage),
+    user: User = Depends(require_user),
 ) -> dict:
-    output = db.get(Output, output_id)
-    if not output:
-        raise HTTPException(status_code=404, detail="Output not found.")
+    output = _get_owned_output_or_404(db, output_id, user)
     if output.output_type != "pointcloud":
         raise HTTPException(status_code=400, detail="Output is not a point cloud.")
     if not output.available or not output.storage_key:

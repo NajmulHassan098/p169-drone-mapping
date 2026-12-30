@@ -174,4 +174,18 @@ def client(
     app.dependency_overrides[get_storage] = lambda: storage
     app.dependency_overrides[get_engine] = lambda: fake_engine
     app.dependency_overrides[get_job_enqueuer] = lambda: _fake_enqueue
-    return TestClient(app)
+    test_client = TestClient(app)
+    csrf = test_client.get("/api/v1/auth/csrf").json()["csrf_token"]
+    test_client.headers.update({"X-CSRF-Token": csrf})
+    signup = test_client.post(
+        "/api/v1/auth/signup",
+        json={
+            "full_name": "Test User",
+            "email": "test@example.com",
+            "organisation": "Test Organisation",
+            "password": "Password123!",
+            "confirm_password": "Password123!",
+        },
+    )
+    assert signup.status_code == 201
+    return test_client

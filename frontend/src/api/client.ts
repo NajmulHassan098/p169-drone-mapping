@@ -1,4 +1,5 @@
 import type {
+  AuthResponse,
   HealthResponse,
   Job,
   JobLog,
@@ -25,8 +26,20 @@ export class ApiError extends Error {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const method = (init?.method || "GET").toUpperCase();
+  let csrfHeader: Record<string, string> = {};
+  if (method !== "GET" && method !== "HEAD") {
+    const csrfCookie = document.cookie
+      .split("; ")
+      .find((item) => item.startsWith("p169_csrf="));
+    if (csrfCookie) {
+      csrfHeader = { "X-CSRF-Token": decodeURIComponent(csrfCookie.split("=").slice(1).join("=")) };
+    }
+  }
   const res = await fetch(`${API_BASE}${path}`, {
+    credentials: "include",
     headers: {
+      ...csrfHeader,
       ...(init?.body && !(init.body instanceof Blob) && !(init.body instanceof ArrayBuffer)
         ? { "Content-Type": "application/json" }
         : {}),
@@ -55,6 +68,33 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  getCsrf: () => request<{ csrf_token: string }>("/auth/csrf"),
+  getAuthMe: () => request<AuthResponse>("/auth/me"),
+  signUp: (payload: {
+    full_name: string;
+    email: string;
+    organisation: string;
+    password: string;
+    confirm_password: string;
+  }) => request<AuthResponse>("/auth/signup", { method: "POST", body: JSON.stringify(payload) }),
+  signIn: (payload: { email: string; password: string; remember_me: boolean }) =>
+    request<AuthResponse>("/auth/signin", { method: "POST", body: JSON.stringify(payload) }),
+  signOut: () => request<{ signed_out: boolean }>("/auth/signout", { method: "POST" }),
+  forgotPassword: (email: string) =>
+    request<{ message: string }>("/auth/forgot-password", {
+      method: "POST",
+      body: JSON.stringify({ email }),
+    }),
+  resetPassword: (payload: {
+    token: string;
+    password: string;
+    confirm_password: string;
+  }) =>
+    request<{ message: string }>("/auth/reset-password", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
   getHealth: () => request<HealthResponse>("/health"),
 
   listProjects: () => request<ProjectSummary[]>("/projects"),

@@ -45,6 +45,19 @@ def test_fake_extension_rejected_by_magic_bytes(client: TestClient) -> None:
     assert "renaming another file type" in body["validation_error"].lower()
 
 
+def test_project_rejects_invalid_or_geographic_crs(client: TestClient) -> None:
+    invalid = client.post(
+        "/api/v1/projects",
+        json={"name": "Invalid CRS", "requested_crs": "not-a-crs"},
+    )
+    geographic = client.post(
+        "/api/v1/projects",
+        json={"name": "Geographic CRS", "requested_crs": "EPSG:4326"},
+    )
+    assert invalid.status_code == 422
+    assert geographic.status_code == 422
+
+
 def test_corrupt_jpeg_rejected(client: TestClient) -> None:
     proj = client.post("/api/v1/projects", json={"name": "Corrupt test"}).json()
     bad_jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 128

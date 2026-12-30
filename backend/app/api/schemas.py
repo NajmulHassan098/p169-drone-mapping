@@ -5,7 +5,8 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pyproj import CRS
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 OutputType = Literal["orthomosaic", "dsm", "dtm", "pointcloud", "mesh"]
 
@@ -14,6 +15,20 @@ class ProjectCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=200)
     location_label: str = Field(default="", max_length=300)
     requested_crs: str = Field(default="auto", max_length=64)
+
+    @field_validator("requested_crs")
+    @classmethod
+    def validate_requested_crs(cls, value: str) -> str:
+        normalised = value.strip() or "auto"
+        if normalised.lower() == "auto":
+            return "auto"
+        try:
+            crs = CRS.from_user_input(normalised)
+        except Exception as exc:
+            raise ValueError("Coordinate system must be 'auto' or a valid EPSG/CRS identifier.") from exc
+        if not crs.is_projected:
+            raise ValueError("The coordinate system must be a projected CRS suitable for real-world measurements.")
+        return normalised
 
 
 class ProjectOut(BaseModel):
@@ -151,3 +166,41 @@ class OutputOut(BaseModel):
     available: bool
     unavailable_reason: str | None
     created_at: datetime
+
+
+class SignUpRequest(BaseModel):
+    full_name: str = Field(..., min_length=2, max_length=200)
+    email: str = Field(..., min_length=3, max_length=255)
+    organisation: str = Field(default="", max_length=200)
+    password: str = Field(..., min_length=10, max_length=128)
+    confirm_password: str
+
+
+class SignInRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=255)
+    password: str = Field(..., min_length=1, max_length=128)
+    remember_me: bool = False
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=255)
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str = Field(..., min_length=20, max_length=256)
+    password: str = Field(..., min_length=10, max_length=128)
+    confirm_password: str
+
+
+class AuthUserOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    full_name: str
+    email: str
+    organisation: str
+
+
+class AuthOut(BaseModel):
+    user: AuthUserOut
+    csrf_token: str

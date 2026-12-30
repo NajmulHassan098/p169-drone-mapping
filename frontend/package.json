@@ -2,7 +2,7 @@
   "name": "p169-frontend",
   "private": true,
   "version": "0.1.0",
-  "description": "P169 Drone Mapping and Photogrammetry web dashboard (Phase 3 scaffold - untested)",
+  "description": "Drone Mapping and Photogrammetry web dashboard",
   "type": "module",
   "scripts": {
     "dev": "vite",

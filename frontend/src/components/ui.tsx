@@ -56,7 +56,7 @@ export function Alert({
   children,
   className = "",
 }: {
-  tone?: "info" | "warning" | "danger";
+  tone?: "info" | "warning" | "danger" | "success";
   children: ReactNode;
   className?: string;
 }) {

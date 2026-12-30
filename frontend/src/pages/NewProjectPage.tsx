@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import type { DragEvent } from "react";
 import { useNavigate } from "react-router-dom";
-import { ChevronDown, ChevronRight, Trash2, UploadCloud } from "lucide-react";
+import { ChevronDown, ChevronRight, FileImage, Trash2, UploadCloud } from "lucide-react";
 
 import { api } from "../api/client";
 import type { OutputType, Project, UploadedFile, ValidationRun } from "../api/types";
@@ -15,6 +15,7 @@ interface PendingUpload {
   size: number;
   progress: number;
   error: string | null;
+  thumbnailUrl: string | null;
 }
 
 function uploadErrorMessage(error: unknown): string {
@@ -100,6 +101,7 @@ export function NewProjectPage() {
           ),
         );
       });
+      if (upload.thumbnailUrl) URL.revokeObjectURL(upload.thumbnailUrl);
       setPending((prev) => prev.filter((item) => item.localId !== upload.localId));
       return true;
     } catch (err) {
@@ -126,6 +128,7 @@ export function NewProjectPage() {
       size: file.size,
       progress: 0,
       error: null,
+      thumbnailUrl: file.type.startsWith("image/") ? URL.createObjectURL(file) : null,
     }));
     setPending((prev) => [...prev, ...newUploads]);
     setBusyUpload(true);
@@ -282,6 +285,21 @@ export function NewProjectPage() {
         </div>
       </div>
 
+      <div className="project-stepper" aria-label="New project steps">
+        <div className="project-step active">
+          <span>1</span>
+          <strong>Project details</strong>
+        </div>
+        <div className={`project-step ${project ? "active" : ""}`}>
+          <span>2</span>
+          <strong>Add photos</strong>
+        </div>
+        <div className={`project-step ${validation?.can_process ? "active" : ""}`}>
+          <span>3</span>
+          <strong>Process</strong>
+        </div>
+      </div>
+
       {error && (
         <Alert tone="danger" className="upload-error">
           <span>{error}</span>
@@ -297,7 +315,12 @@ export function NewProjectPage() {
       )}
 
       <div className="card">
-        <h2 className="card-title">1. Project Details</h2>
+        <div className="new-project-section-heading">
+          <div>
+            <p className="eyebrow">Step 1</p>
+            <h2 className="card-title">Project details</h2>
+          </div>
+        </div>
         <div className="grid-3">
           <div className="field">
             <label htmlFor="project-name">Project Name</label>
@@ -339,7 +362,15 @@ export function NewProjectPage() {
       </div>
 
       <div className="card">
-        <h2 className="card-title">2. Upload Aerial Photos (JPG / TIFF)</h2>
+        <div className="new-project-section-heading">
+          <div>
+            <p className="eyebrow">Step 2</p>
+            <h2 className="card-title">Upload aerial photos</h2>
+          </div>
+          <span className="upload-file-count">
+            {files.length + pending.length} {files.length + pending.length === 1 ? "file" : "files"}
+          </span>
+        </div>
         <div
           className={`dropzone ${dragging ? "dragging" : ""}`}
           aria-disabled={busyUpload || busyRetry}
@@ -386,30 +417,40 @@ export function NewProjectPage() {
         </div>
 
         {pending.length > 0 && (
-          <div style={{ marginTop: 14 }}>
+          <div className="pending-photo-grid" style={{ marginTop: 14 }}>
             {pending.map((u) => (
-              <div key={u.localId} style={{ marginBottom: 10 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.88rem" }}>
-                  <span>
-                    {u.name} ({formatBytes(u.size)})
-                  </span>
-                  <span>{u.error ? "Needs retry" : `${u.progress}%`}</span>
+              <div className="pending-photo" key={u.localId}>
+                <div className="pending-photo-preview">
+                  {u.thumbnailUrl ? (
+                    <img src={u.thumbnailUrl} alt="" />
+                  ) : (
+                    <FileImage size={28} aria-hidden="true" />
+                  )}
                 </div>
-                <div className="progress-track" style={{ marginTop: 4 }}>
-                  <div className="progress-fill" style={{ width: `${u.progress}%` }} />
-                </div>
-                {u.error && (
-                  <div className="upload-row-error">
-                    <p className="field-error">{u.error}</p>
-                    <Button
-                      size="small"
-                      disabled={busyUpload || busyRetry}
-                      onClick={() => void handleRetryUploads(u.localId)}
-                    >
-                      Retry upload
-                    </Button>
+                <div className="pending-photo-body">
+                  <div className="pending-photo-meta">
+                    <span title={u.name}>{u.name}</span>
+                    <strong>{u.error ? "Needs retry" : `${u.progress}%`}</strong>
                   </div>
-                )}
+                  <div className="field-hint" style={{ marginTop: 2 }}>
+                    {formatBytes(u.size)}
+                  </div>
+                  <div className="progress-track" style={{ marginTop: 8 }}>
+                    <div className="progress-fill" style={{ width: `${u.progress}%` }} />
+                  </div>
+                  {u.error && (
+                    <div className="upload-row-error">
+                      <p className="field-error">{u.error}</p>
+                      <Button
+                        size="small"
+                        disabled={busyUpload || busyRetry}
+                        onClick={() => void handleRetryUploads(u.localId)}
+                      >
+                        Retry upload
+                      </Button>
+                    </div>
+                  )}
+                </div>
               </div>
             ))}
           </div>
@@ -485,7 +526,12 @@ export function NewProjectPage() {
       </div>
 
       <div className="card">
-        <h2 className="card-title">3. Choose Outputs</h2>
+        <div className="new-project-section-heading">
+          <div>
+            <p className="eyebrow">Step 3</p>
+            <h2 className="card-title">Choose outputs</h2>
+          </div>
+        </div>
         <div className="checkbox-grid">
           {ALL_OUTPUTS.map((item) => (
             <label key={item.key} className="checkbox-item">
@@ -530,7 +576,7 @@ export function NewProjectPage() {
         </div>
       </div>
 
-      <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
+      <div className="new-project-action-bar">
         <button
           className="btn btn-primary"
           disabled={Boolean(blockingReason) || busyStart}
