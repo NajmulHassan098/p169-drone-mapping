@@ -1,5 +1,7 @@
 # Secrets & environment
 .env
+.env.*
+!/.env.example
 *.pem
 *.key
 
@@ -7,6 +9,9 @@
 __pycache__/
 *.py[cod]
 .venv/
+venv/
+env/
+virtualenv/
 *.egg-info/
 .pytest_cache/
 .mypy_cache/
@@ -14,13 +19,30 @@ __pycache__/
 # Node / Frontend (Phase 3)
 node_modules/
 dist/
+build/
 *.tsbuildinfo
 frontend/test-results/
 frontend/playwright-report/
+test-results/
+playwright-report/
+coverage/
+htmlcov/
+.coverage*
 
 # Project data & outputs
 data/
 phase1_results/
+datasets/
+test-datasets/
+uploads/
+inputs/
+outputs/
+logs/
+reports/
+*.db
+*.sqlite
+*.sqlite3
+*.log
 *.tif
 *.tiff
 *.laz

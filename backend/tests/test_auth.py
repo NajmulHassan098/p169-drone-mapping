@@ -142,10 +142,14 @@ def test_another_user_cannot_access_project(client: TestClient) -> None:
     assert client.get("/api/v1/projects").json() == []
 
 
-def test_forgot_password_response_is_email_enumeration_safe(client: TestClient) -> None:
-    from app.api.auth_routes import reset_limiter
+def test_forgot_password_response_is_email_enumeration_safe(
+    client: TestClient,
+    monkeypatch,
+) -> None:
+    from app.api import auth_routes
 
-    reset_limiter._events.clear()
+    auth_routes.reset_limiter._events.clear()
+    monkeypatch.setattr(auth_routes, "_send_password_reset_email", lambda *args: None)
     registered = client.post(
         "/api/v1/auth/forgot-password",
         json={"email": "test@example.com"},

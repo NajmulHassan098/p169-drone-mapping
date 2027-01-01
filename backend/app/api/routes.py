@@ -34,6 +34,7 @@ from app.dataset.service import (
 )
 from app.db.models import Job, JobLog, Output, Project, UploadedFile, UploadSession, ValidationRun
 from app.db.session import get_db
+from app.reporting.project_report import build_project_report
 from app.inspection.rasters import (
     InspectionUnavailableError,
     get_raster_info,
@@ -179,6 +180,59 @@ def get_project(
     user: User = Depends(require_user),
 ) -> Project:
     return _get_project_or_404(db, project_id, user)
+
+
+@router.get("/projects/{project_id}/report")
+def download_project_report(
+    project_id: str,
+    db: Session = Depends(get_db),
+    storage: StorageBackend = Depends(get_storage),
+    user: User = Depends(require_user),
+) -> Response:
+    project = _get_project_or_404(db, project_id, user)
+    files = list(
+        db.scalars(
+            select(UploadedFile)
+            .where(UploadedFile.project_id == project_id)
+            .order_by(UploadedFile.uploaded_at, UploadedFile.id)
+        ).all()
+    )
+    validation = db.scalar(
+        select(ValidationRun)
+        .where(ValidationRun.project_id == project_id)
+        .order_by(ValidationRun.created_at.desc())
+        .limit(1)
+    )
+    jobs = list(
+        db.scalars(
+            select(Job).where(Job.project_id == project_id).order_by(Job.created_at)
+        ).all()
+    )
+    outputs = list(
+        db.scalars(
+            select(Output).where(Output.project_id == project_id).order_by(Output.created_at)
+        ).all()
+    )
+    stored_output_ids = {
+        output.id
+        for output in outputs
+        if output.available and output.storage_key and storage.exists(output.storage_key)
+    }
+    report_bytes = build_project_report(
+        project,
+        files,
+        validation,
+        jobs,
+        outputs,
+        stored_output_ids,
+    )
+    return Response(
+        content=report_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="project-report-{project.id}.pdf"'
+        },
+    )
 
 
 @router.delete("/projects/{project_id}", status_code=status.HTTP_204_NO_CONTENT)

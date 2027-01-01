@@ -4,7 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { ChevronDown, ChevronRight, FileImage, Trash2, UploadCloud } from "lucide-react";
 
 import { api } from "../api/client";
-import type { OutputType, Project, UploadedFile, ValidationRun } from "../api/types";
+import type { OutputType, Project, UploadedFile, UploadSession, ValidationRun } from "../api/types";
 import { Alert, Button } from "../components/ui";
 import { formatBytes, OUTPUT_LABELS } from "../utils/format";
 
@@ -16,6 +16,7 @@ interface PendingUpload {
   progress: number;
   error: string | null;
   thumbnailUrl: string | null;
+  uploadSession: UploadSession | null;
 }
 
 function uploadErrorMessage(error: unknown): string {
@@ -88,19 +89,40 @@ export function NewProjectPage() {
   }
 
   async function uploadPendingFile(activeProject: Project, upload: PendingUpload): Promise<boolean> {
+    const initialProgress = upload.uploadSession
+      ? Math.round(
+          (upload.uploadSession.received_chunks.length / upload.uploadSession.total_chunks) * 100,
+        )
+      : 0;
     setPending((prev) =>
       prev.map((item) =>
-        item.localId === upload.localId ? { ...item, progress: 0, error: null } : item,
+        item.localId === upload.localId
+          ? { ...item, progress: initialProgress, error: null }
+          : item,
       ),
     );
     try {
-      await api.uploadFileChunked(activeProject.id, upload.file, (percent) => {
-        setPending((prev) =>
-          prev.map((item) =>
-            item.localId === upload.localId ? { ...item, progress: percent } : item,
-          ),
-        );
-      });
+      await api.uploadFileChunked(
+        activeProject.id,
+        upload.file,
+        (percent) => {
+          setPending((prev) =>
+            prev.map((item) =>
+              item.localId === upload.localId ? { ...item, progress: percent } : item,
+            ),
+          );
+        },
+        {
+          resumeSession: upload.uploadSession ?? undefined,
+          onSessionUpdate: (session) => {
+            setPending((prev) =>
+              prev.map((item) =>
+                item.localId === upload.localId ? { ...item, uploadSession: session } : item,
+              ),
+            );
+          },
+        },
+      );
       if (upload.thumbnailUrl) URL.revokeObjectURL(upload.thumbnailUrl);
       setPending((prev) => prev.filter((item) => item.localId !== upload.localId));
       return true;
@@ -129,6 +151,7 @@ export function NewProjectPage() {
       progress: 0,
       error: null,
       thumbnailUrl: file.type.startsWith("image/") ? URL.createObjectURL(file) : null,
+      uploadSession: null,
     }));
     setPending((prev) => [...prev, ...newUploads]);
     setBusyUpload(true);

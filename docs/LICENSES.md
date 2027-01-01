@@ -10,6 +10,7 @@
 | NodeODM | REST API processing node | **AGPL-3.0** | https://github.com/OpenDroneMap/NodeODM | Called over HTTP via PyODM |
 | WebODM | Phase 5 comparison baseline only | **AGPL-3.0** | https://github.com/OpenDroneMap/WebODM | Run separately for evaluation |
 | PyODM | Python SDK for NodeODM | To verify on install (check `pyodm` package metadata) | https://github.com/OpenDroneMap/PyODM | |
+| ReportLab | Generate downloadable PDF project reports | BSD license (package metadata; exact variant not stated) | https://www.reportlab.com/opensource/ | Installed version: 4.5.1; dependency range: `reportlab>=4.2.0,<5.0.0` |
 
 ## Public Datasets (Verified from GitHub Source Pages, 2026-12-22)
 

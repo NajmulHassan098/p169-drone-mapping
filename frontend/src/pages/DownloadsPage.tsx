@@ -51,6 +51,13 @@ export function DownloadsPage() {
             {project?.name} · Export real outputs produced by the reconstruction engine.
           </p>
         </div>
+        <a
+          className="btn btn-secondary"
+          href={api.projectReportDownloadUrl(projectId)}
+          download={`project-report-${projectId}.pdf`}
+        >
+          <Download size={16} /> Download PDF project report
+        </a>
       </div>
 
       {outputs.length > 0 && (

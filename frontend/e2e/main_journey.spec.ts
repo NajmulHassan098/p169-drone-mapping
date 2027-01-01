@@ -62,6 +62,19 @@ test("completes the project and upload journey, then reports engine failure hone
     "Failed",
     { timeout: 30_000 },
   );
+
+  const projectId = new URL(page.url()).pathname.split("/")[2];
+  await page.goto(`/projects/${projectId}/downloads`);
+  const reportLink = page.getByRole("link", { name: "Download PDF project report" });
+  await expect(reportLink).toHaveAttribute(
+    "href",
+    `/api/v1/projects/${projectId}/report`,
+  );
+  const [reportDownload] = await Promise.all([
+    page.waitForEvent("download"),
+    reportLink.click(),
+  ]);
+  expect(reportDownload.suggestedFilename()).toBe(`project-report-${projectId}.pdf`);
 });
 
 test("loads the signup page directly and after refresh", async ({ page }) => {

@@ -17,6 +17,12 @@ import type {
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "/api/v1").replace(/\/$/, "");
 const DEFAULT_CHUNK_BYTES = 5 * 1024 * 1024; // 5 MB chunks for reliable uploads
 
+interface ChunkedUploadOptions {
+  chunkSize?: number;
+  resumeSession?: UploadSession;
+  onSessionUpdate?: (session: UploadSession) => void;
+}
+
 export class ApiError extends Error {
   status: number;
   constructor(message: string, status: number) {
@@ -99,6 +105,7 @@ export const api = {
 
   listProjects: () => request<ProjectSummary[]>("/projects"),
   getProject: (id: string) => request<Project>(`/projects/${id}`),
+  projectReportDownloadUrl: (id: string) => `${API_BASE}/projects/${id}/report`,
   createProject: (payload: { name: string; location_label: string; requested_crs: string }) =>
     request<Project>("/projects", { method: "POST", body: JSON.stringify(payload) }),
   deleteProject: (id: string) => request<void>(`/projects/${id}`, { method: "DELETE" }),
@@ -133,18 +140,29 @@ export const api = {
     projectId: string,
     file: File,
     onProgress?: (percent: number) => void,
-    chunkSize = DEFAULT_CHUNK_BYTES,
+    options: ChunkedUploadOptions = {},
   ): Promise<UploadedFile> {
-    const session = await request<UploadSession>(`/projects/${projectId}/uploads/init`, {
-      method: "POST",
-      body: JSON.stringify({
-        filename: file.name,
-        total_size_bytes: file.size,
-        chunk_size_bytes: chunkSize,
-      }),
-    });
+    let session = options.resumeSession;
+    if (!session) {
+      session = await request<UploadSession>(`/projects/${projectId}/uploads/init`, {
+        method: "POST",
+        body: JSON.stringify({
+          filename: file.name,
+          total_size_bytes: file.size,
+          chunk_size_bytes: options.chunkSize ?? DEFAULT_CHUNK_BYTES,
+        }),
+      });
+      options.onSessionUpdate?.(session);
+    }
+
+    const receivedChunks = new Set(session.received_chunks);
+    if (onProgress) {
+      onProgress(Math.round((receivedChunks.size / session.total_chunks) * 100));
+    }
 
     for (let idx = 0; idx < session.total_chunks; idx++) {
+      if (receivedChunks.has(idx)) continue;
+
       const start = idx * session.chunk_size_bytes;
       const end = Math.min(file.size, start + session.chunk_size_bytes);
       const slice = file.slice(start, end);
@@ -152,21 +170,24 @@ export const api = {
       let lastErr: unknown = null;
       for (let attempt = 1; attempt <= 3; attempt++) {
         try {
-          await request<UploadSession>(
+          session = await request<UploadSession>(
             `/projects/${projectId}/uploads/${session.id}/chunks/${idx}`,
             { method: "PUT", body: slice },
           );
+          options.onSessionUpdate?.(session);
+          receivedChunks.add(idx);
           lastErr = null;
           break;
         } catch (err) {
           lastErr = err;
+          if (err instanceof ApiError && err.status < 500) break;
         }
       }
       if (lastErr) {
         throw lastErr instanceof Error ? lastErr : new Error("Failed to upload file chunk.");
       }
       if (onProgress) {
-        onProgress(Math.round(((idx + 1) / session.total_chunks) * 100));
+        onProgress(Math.round((receivedChunks.size / session.total_chunks) * 100));
       }
     }
 

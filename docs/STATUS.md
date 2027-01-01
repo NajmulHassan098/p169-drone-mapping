@@ -1,17 +1,20 @@
 # Project Status Audit
 
-Audit date: 2026-12-28
+Audit updated: 2027-01-01 (PDF project report implementation)
 
-This is a current audit of the Must, Should, and Could scope in `AGENTS.md`. It is not a
-completion claim for the project. “Working” means the behavior was exercised and passed; it
-does not mean real photogrammetry outputs were produced.
+This is an evidence-based status of the Must, Should, and Could scope in `AGENTS.md`. It is
+not a completion claim for the project. “Working” means the behavior was exercised and
+passed; it does not mean real photogrammetry outputs were produced.
 
 ## Current runtime
 
 - The backend was started with `backend/.venv/Scripts/python.exe`; the frontend was started
-  with Vite. The API health endpoint returned HTTP 200 with database reachable, but reported
-  overall status `degraded`: NodeODM at `127.0.0.1:3000` refused the connection. Redis was
-  not required in the `local_thread` mode used for this run.
+  with Vite. Playwright started them temporarily for E2E tests and stopped them afterward;
+  ports 8000 and 5173 were verified no longer listening. Before shutdown, the API health
+  endpoint returned HTTP 200 but reported `degraded` because NodeODM at `127.0.0.1:3000`
+  refused the connection. Redis was not required in the `local_thread` mode used for this run.
+- The repository-root `.env` exists and is ignored by Git. It was not opened or printed while
+  updating this audit; credentials are not recorded here.
 - `docker info --format '{{.ServerVersion}}'` failed because the Docker Desktop Linux engine
   pipe was unavailable. `gdalinfo` and `pdal` were not found on PATH.
 - No real reconstruction was run. The available E2E test images are synthetic. There is also
@@ -40,7 +43,7 @@ does not mean real photogrammetry outputs were produced.
 | 3D point-cloud viewer | Untested | Inspected viewer code; no real LAZ/LAS sample was available. | [PointCloudViewer.tsx](../frontend/src/components/PointCloudViewer.tsx) uses Three.js and the points API. | Test with a real point cloud. `laspy` availability and viewer performance were not verified; this is not yet a selected/validated established point-cloud viewer. |
 | GeoTIFF downloads | Untested | Download route was exercised only with fake TIFF bytes in pytest. | Route in [routes.py](../backend/app/api/routes.py); fake-output test in [test_jobs_and_recovery.py](../backend/tests/test_jobs_and_recovery.py). | Download and open a real generated GeoTIFF. |
 | LAZ/LAS downloads | Untested | Download route was exercised only with fake LAZ bytes in pytest. | Route and candidate formats in [routes.py](../backend/app/api/routes.py) and [service.py](../backend/app/reconstruction/service.py). | Download and inspect a real generated LAS/LAZ file. |
-| PDF project report | Not started | Searched the backend/frontend routes and implementation for report/PDF generation; no generator or report download route was found. | Only a `report/` storage directory is defined. | Implement a PDF report using actual run data, with unavailable outputs and accuracy limitations stated. |
+| PDF project report | Partial | Generated downloadable PDFs in backend tests from persisted project, dataset, validation, failed-job, log, and output records. Tests cover failed job details, missing stored data, stored output availability, and access by another user's project. Playwright downloaded a report using the Downloads button. | `GET /api/v1/projects/{project_id}/report`; Download PDF project report button; 4 focused tests passed in [test_project_report.py](../backend/tests/test_project_report.py). ReportLab is listed in [LICENSES.md](./LICENSES.md). | The report has not been tested with a real reconstruction. Keep Partial until a real run's report is checked. |
 | Per-job run log: settings, times, image counts, registered count, peak RAM, disk, outputs, errors | Partial | Live failure generated job state/error; pytest exercised fake engine logs and saved output metadata. | Fields and log code in [models.py](../backend/app/db/models.py) and [tasks.py](../backend/app/worker/tasks.py); tests in [test_jobs_and_recovery.py](../backend/tests/test_jobs_and_recovery.py). | No successful real-engine log. `peak_ram_mb` is worker RSS, not NodeODM/container peak RAM; real registered-image/output metrics remain unverified. |
 
 ## Should
@@ -52,10 +55,10 @@ does not mean real photogrammetry outputs were produced.
 | Contour generation from DTM or clearly labelled DSM | Not started | Searched backend and frontend implementation. | No contour generation route/function; a storage subdirectory alone is not a feature. | Generate contours from real DTM/DSM and label the source. |
 | Contour export as GeoJSON/Shapefile | Not started | Searched routes and export code. | No contour export endpoint or writer found. | Implement and validate GeoJSON/Shapefile output, including CRS. |
 | Sign up | Working | Used the landing-page Get Started link and completed signup in the browser; separately observed the live API signup response. | UI navigated to `/projects`; live signup returned `201`; Playwright passed. | No material signup blocker found in this run. |
-| Sign in | Partial | Submitted valid credentials in the browser and through the live API. | API returned `200` and `/auth/me` showed an authenticated session. Browser success navigation landed at `/`, not `/projects`. | Decide and test the desired post-signin dashboard redirect. |
+| Sign in | Working | Playwright signed in with valid credentials, checked the default destination, and checked a protected-page return. | Successful sign-in now navigates to `/projects`; a sign-in initiated from a protected page returns to that page. The sign-in redirect E2E test passed. | No material redirect blocker found in this run. |
 | Sign out | Working | Used the responsive navigation menu in the browser; the live signout request returned `200`. Pytest checked that `/auth/me` is `401` after signout. | [test_auth.py](../backend/tests/test_auth.py); live signout returned `200`. | No material signout blocker found in this run. |
-| Forgot password | Partial | Submitted the forgot form against the running app. | Generic confirmation displayed and live endpoint returned `200`. With SMTP unset, the app prints a reset URL to its server log instead of delivering email. | Configure and verify a mail provider before claiming end-user email delivery. |
-| Reset password | Partial | Exercised the live reset endpoint with a valid test token inserted into the audit SQLite database; checked session invalidation and subsequent sign-in. Pytest also checked expired/reused tokens. | Reset returned `200`; old session returned `401`; new-password sign-in returned `200`; see [test_auth.py](../backend/tests/test_auth.py). | Test the full user journey from delivered forgot-password email to reset page; the audit token was seeded directly, not delivered. |
+| Forgot password | Working | Submitted the forgot-password form with a registered account. The user confirmed that the real Gmail message arrived. | The app displayed the generic confirmation; the live request returned `200`. The user confirmed receipt of the reset email. SMTP credentials are kept in the ignored root `.env` and are not recorded here. | No material delivery blocker reported in this manual test. |
+| Reset password | Working | Followed the delivered reset email link and completed the reset flow; the user confirmed it worked. Automated tests also cover expired and reused links. | The live reset request returned `200`; see [test_auth.py](../backend/tests/test_auth.py) and [main_journey.spec.ts](../frontend/e2e/main_journey.spec.ts). | No material reset-flow blocker reported in this manual test. |
 | Per-user project access control | Working | Through the running API, user A created a project; owner read returned `200`, user B read returned `404`, and user B's project list was empty. | Live API results and [test_auth.py](../backend/tests/test_auth.py). | No cross-database/PostGIS deployment test. |
 
 ## Could
@@ -73,8 +76,8 @@ features.
 
 | Scope | Working | Partial | Untested | Broken | Not started | Total |
 |---|---:|---:|---:|---:|---:|---:|
-| Must | 0 | 7 | 10 | 0 | 1 | 18 |
-| Should | 3 | 3 | 0 | 0 | 4 | 10 |
+| Must | 0 | 8 | 10 | 0 | 0 | 18 |
+| Should | 6 | 0 | 0 | 0 | 4 | 10 |
 | Could | 0 | 0 | 0 | 0 | 3 | 3 |
 
 No output-dependent feature is marked Working. No feature is marked Broken because the
@@ -95,7 +98,7 @@ implementation failure after a reachable service was available.
 | Disable real-world measurements when scale is unknown; use projected CRS | Partial | CRS validation rejects geographic EPSG:4326 and UI warns when scale is unknown. Measurement tools themselves are not implemented. |
 | Avoid price/savings claims; record actual compute/storage/hosting costs | Partial | No price or savings claim was found. Actual compute/hosting cost recording is absent; job storage metrics are not a cost record. |
 | File content checks, safe filenames, upload limits | Partial | Magic-byte/image decoding, sanitization, size limits and tests exist. TIFF and real large-file uploads were not exercised. |
-| No repository secrets; provide `.env.example` | Partial | `.env.example` exists; no root `.env` exists or is tracked. This audit did not perform a full secret scan. |
+| No repository secrets; provide `.env.example` | Partial | `.env.example` exists and the root `.env` is Git-ignored and untracked. This audit did not open the `.env` file or perform a full secret scan. |
 | List dependency and dataset licences | Partial | [LICENSES.md](./LICENSES.md) is explicitly a starter inventory; it does not yet verify every dependency's exact version/licence. Local image-set provenance was not verified. |
 | Explain decisions in plain language and plan phases | Partial | [DECISIONS.md](./DECISIONS.md) and [PLAN.md](./PLAN.md) exist. Real baseline remains unrun; this audit adds the current evidence and next steps below. |
 | Out-of-scope commitments (drone control, LiDAR, AI detection, BIM, payments, pricing, survey-grade claims) | Working | No such implemented feature or survey-grade claim was found in the inspected app. |
@@ -111,7 +114,8 @@ implementation failure after a reachable service was available.
 | GDAL, PDAL, COG rasters | Partial | Raster inspection/tile code exists, but `gdalinfo` and `pdal` were unavailable; COG generation was not verified. |
 | React + TypeScript + Vite; Leaflet; 3D viewer | Partial | Build passed; Leaflet and a Three.js point-sample viewer exist. No real raster/cloud was tested; the established 3D viewer choice remains unvalidated. |
 | Docker Compose, one-command startup | Partial | Compose file defines the local services, but Docker engine was unavailable, so the stack did not start. |
-| pytest and Playwright | Working | All 24 backend tests and both Playwright tests passed in this audit. |
+| ReportLab PDF generation | Partial | ReportLab 4.5.1 generates a downloadable report from persisted records; tests cover failed-job data, missing records, and owner-only access. No real reconstruction report has been validated. |
+| pytest and Playwright | Working | The latest recorded suite run passed all 32 backend tests and all 4 Playwright tests. |
 
 ## Tests and build run
 
@@ -120,10 +124,10 @@ Commands and results from this audit:
 1. Backend tests, using the project virtualenv:
 
    ```powershell
-   Set-Location C:\Users\Admin\Desktop\ftp\backend; & '.\.venv\Scripts\python.exe' -m pytest -v
+   Set-Location C:\Users\Admin\Desktop\ftp\backend; & '.\.venv\Scripts\python.exe' -m pytest
    ```
 
-   **24 passed**, with one Starlette/httpx deprecation warning.
+   **32 passed**, with one Starlette/httpx deprecation warning.
 
 2. Frontend type-check and production build:
 
@@ -131,19 +135,21 @@ Commands and results from this audit:
    Set-Location C:\Users\Admin\Desktop\ftp\frontend; npm.cmd run build
    ```
 
-   **Passed.** Vite warned that the minified JS chunk is about 869 KB, above its 500 KB warning threshold.
+   **Passed.** Vite warned that the minified JS chunk is about 870 KB, above its 500 KB warning threshold.
 
 3. Playwright E2E, with the project virtualenv first on PATH so the configured backend web server used it:
 
    ```powershell
-   $env:PATH = 'C:\Users\Admin\Desktop\ftp\backend\.venv\Scripts;' + $env:PATH; Set-Location C:\Users\Admin\Desktop\ftp\frontend; npm.cmd run test:e2e
+   $env:PATH = "C:\Users\Admin\Desktop\ftp\backend\.venv\Scripts;$env:PATH"; Set-Location C:\Users\Admin\Desktop\ftp\frontend; npm.cmd run test:e2e
    ```
 
-   **2 passed.** The current E2E journey uses synthetic JPEGs and expects a failed processing job when NodeODM is unavailable; it does not prove a reconstruction.
+   **4 passed.** The E2E journey uses synthetic JPEGs and expects a failed processing job when NodeODM is unavailable; it does not prove a reconstruction. It covers sign-in's default `/projects` destination and return to a protected route, and downloads the new PDF report via the Downloads button.
 
-4. Live app checks: frontend and API returned HTTP 200; API health was `degraded` because NodeODM was unreachable. Live signup returned `201`; signin, signout, forgot-password, and reset-password requests returned `200`; project creation returned `201`; owner project read returned `200`, and another user's read returned `404`. After reset, the old session returned `401` and signing in with the new password returned `200`.
+4. Live app checks: frontend and API returned HTTP 200; API health was `degraded` because NodeODM was unreachable. Live signup returned `201`; signin, signout, forgot-password, and reset-password requests returned `200`; project creation returned `201`; owner project read returned `200`, and another user's read returned `404`. After reset, the old session returned `401` and signing in with the new password returned `200`. In a later manual Gmail test, the user confirmed receiving the reset email and completing the reset flow. The API and frontend were stopped afterward.
 
-5. Environment probes: `docker info --format '{{.ServerVersion}}'` failed because the Docker Desktop Linux engine pipe was missing. `gdalinfo` and `pdal` were not found. No full Docker/PostGIS/Redis/NodeODM stack or real reconstruction was run.
+5. PDF report tests: the full backend suite exercised PDF generation with stored failed-job data, missing project records, stored output availability, and another user's project. The endpoint returned `application/pdf`; Playwright also downloaded a report from the Downloads page. No real reconstruction was run, so a report from a real processing job remains unverified.
+
+6. Environment probes: `docker info --format '{{.ServerVersion}}'` failed because the Docker Desktop Linux engine pipe was missing. `gdalinfo` and `pdal` were not found. No full Docker/PostGIS/Redis/NodeODM stack or real reconstruction was run.
 
 The browser/API audit and E2E tests used the existing `data/e2e.db` and `data/e2e_projects`
 test area. Audit/E2E test accounts, a project, reset-token records, and generated synthetic
@@ -160,8 +166,9 @@ images were left there; they were not deleted.
 3. Verify every supported ODM output against that real run; test real GeoTIFF and LAZ/LAS
    downloads, geospatial inspection, map layers, and point-cloud viewing. Record the missing
    container peak-RAM metric accurately.
-4. Implement the Must PDF project report and test it from a real run, including unavailable
-   outputs, actual settings/metrics, and limitations.
+4. Run a real reconstruction and check the PDF report against its stored project, dataset,
+   validation, settings, job times/errors, and output records; keep missing values explicit
+   and accuracy unevaluated.
 5. Complete Should-have projected-CRS distance/area measurements and labelled DTM/DSM
    contours with GeoJSON/Shapefile export; keep both disabled when scale is unknown.
 
@@ -169,12 +176,13 @@ images were left there; they were not deleted.
 
 1. Open the landing page, click **Get Started**, create a unique account, and confirm the URL
    becomes `/projects` and the Projects page loads.
-2. Open the navigation menu if the viewport is narrow; click **Sign Out**. Click **Sign In**,
-   sign in, and observe that the current post-signin destination is `/` (landing page). Open
-   `/projects` directly to confirm the authenticated project page still works.
-3. From **Sign In**, open **Forgot password?**, submit the account email, and check the
-   confirmation. SMTP is not configured in this audit environment, so no email delivery was
-   verified; the development app prints a reset URL in its server log.
+2. Open the navigation menu if the viewport is narrow; click **Sign Out**. Sign in again and
+   confirm the default destination is `/projects`. Sign out, visit a protected page such as
+   `/new`, sign in, and confirm the app returns to that protected page.
+3. From **Sign In**, open **Forgot password?** and submit a registered account email. Confirm
+   the generic notice, then check the registered Gmail inbox and Spam folder. A real email
+   delivery and reset were confirmed by the user on 2027-01-01. The app does not print reset
+   links when SMTP is configured.
 4. Create a project and upload a small, approved dataset. Check upload progress, file errors,
    duplicate handling, resolution, GPS/camera information, and the reported CRS. Do not use
    the synthetic E2E images as reconstruction evidence.
@@ -182,3 +190,6 @@ images were left there; they were not deleted.
    connection failure. After NodeODM is available, repeat with real data and verify the actual
    job states, logs, outputs, downloads, map layers, and 3D point cloud. Measurements and
    contours are not implemented yet.
+6. On a project Downloads page, click **Download PDF project report** and compare it with the
+   project's stored records. Current report tests use test data only; the report remains
+   Partial until checked after a real reconstruction.

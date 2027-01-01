@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import hashlib
+import io
 
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from tests.conftest import make_jpeg_bytes
 
@@ -136,3 +138,70 @@ def test_checksum_mismatch_rejected(client: TestClient) -> None:
     complete = client.post(f"/api/v1/projects/{proj['id']}/uploads/{upload_id}/complete")
     assert complete.status_code == 400
     assert "checksum" in complete.json()["detail"].lower()
+
+
+def test_tiff_upload_is_valid_and_assembled_from_multiple_chunks(client: TestClient) -> None:
+    proj = client.post("/api/v1/projects", json={"name": "TIFF upload test"}).json()
+    image = Image.new("RGB", (800, 600), color=(30, 80, 120))
+    buffer = io.BytesIO()
+    image.save(buffer, format="TIFF")
+    data = buffer.getvalue()
+
+    resp = _chunked_upload(
+        client,
+        proj["id"],
+        "generated-photo.tiff",
+        data,
+        chunk_size=256 * 1024,
+    )
+
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["is_valid"] is True
+    assert body["mime_detected"] == "image/tiff"
+    assert body["width_px"] == 800
+    assert body["height_px"] == 600
+    assert body["size_bytes"] == len(data)
+
+
+def test_incomplete_upload_can_resume_the_same_session(client: TestClient) -> None:
+    proj = client.post("/api/v1/projects", json={"name": "Resume upload test"}).json()
+    data = make_jpeg_bytes(width=1200, height=900)
+    chunk_size = 512
+    init_resp = client.post(
+        f"/api/v1/projects/{proj['id']}/uploads/init",
+        json={
+            "filename": "resumed.jpg",
+            "total_size_bytes": len(data),
+            "chunk_size_bytes": chunk_size,
+            "expected_sha256": hashlib.sha256(data).hexdigest(),
+        },
+    )
+    assert init_resp.status_code == 201, init_resp.text
+    session = init_resp.json()
+    upload_id = session["id"]
+
+    first_chunk = client.put(
+        f"/api/v1/projects/{proj['id']}/uploads/{upload_id}/chunks/0",
+        content=data[:chunk_size],
+    )
+    assert first_chunk.status_code == 200, first_chunk.text
+    assert first_chunk.json()["received_chunks"] == [0]
+
+    incomplete = client.post(f"/api/v1/projects/{proj['id']}/uploads/{upload_id}/complete")
+    assert incomplete.status_code == 400
+    assert "upload is incomplete" in incomplete.json()["detail"].lower()
+    assert "missing chunk(s)" in incomplete.json()["detail"].lower()
+
+    for idx in range(1, session["total_chunks"]):
+        start = idx * chunk_size
+        resumed = client.put(
+            f"/api/v1/projects/{proj['id']}/uploads/{upload_id}/chunks/{idx}",
+            content=data[start : start + chunk_size],
+        )
+        assert resumed.status_code == 200, resumed.text
+
+    complete = client.post(f"/api/v1/projects/{proj['id']}/uploads/{upload_id}/complete")
+    assert complete.status_code == 200, complete.text
+    assert complete.json()["is_valid"] is True
+    assert complete.json()["sha256"] == hashlib.sha256(data).hexdigest()
